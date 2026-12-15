@@ -665,90 +665,98 @@ def test(prompt, expected, output, version, supported_modes, skip_unsupported=Fa
     runTest(data, output)
 
 
-parser = argparse.ArgumentParser()
-parser.add_argument(
-    "-p", "--prompt", help="Path to prompt file in json format", required=False
-)
-parser.add_argument(
-    "-e",
-    "--expected",
-    help="Path to expectedResults file in json format",
-    required=False,
-)
-parser.add_argument(
-    "-o", "--output", help="Path to output file in json format", required=False
-)
-parser.add_argument(
-    "--version",
-    "-v",
-    default="v1.1.0.43",
-    help="ACVP test vector version (default: v1.1.0.43)",
-)
-parser.add_argument(
-    "--no-keygen",
-    action="store_true",
-    help="Skip keyGen tests",
-)
-parser.add_argument(
-    "--no-sign",
-    action="store_true",
-    help="Skip sigGen tests",
-)
-parser.add_argument(
-    "--no-verify",
-    action="store_true",
-    help="Skip sigVer tests",
-)
-parser.add_argument(
-    "--auto-detect",
-    action="store_true",
-    default=True,
-    help="Auto-detect supported modes by running acvp_mldsa44 --info (default: True)",
-)
-parser.add_argument(
-    "-j",
-    "--jobs",
-    type=int,
-    default=1,
-    help="Number of test cases to run concurrently (default: 1)",
-)
-parser.add_argument(
-    "--skip-unsupported",
-    action="store_true",
-    help="Skip test cases whose hash algorithm is unavailable in this Python's "
-    "hashlib (e.g. SHA2-512/224, SHA2-512/256) instead of failing",
-)
-args = parser.parse_args()
-jobs = args.jobs
+def main(argv=None):
+    global jobs
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "-p", "--prompt", help="Path to prompt file in json format", required=False
+    )
+    parser.add_argument(
+        "-e",
+        "--expected",
+        help="Path to expectedResults file in json format",
+        required=False,
+    )
+    parser.add_argument(
+        "-o", "--output", help="Path to output file in json format", required=False
+    )
+    parser.add_argument(
+        "--version",
+        "-v",
+        default="v1.1.0.43",
+        help="ACVP test vector version (default: v1.1.0.43)",
+    )
+    parser.add_argument(
+        "--no-keygen",
+        action="store_true",
+        help="Skip keyGen tests",
+    )
+    parser.add_argument(
+        "--no-sign",
+        action="store_true",
+        help="Skip sigGen tests",
+    )
+    parser.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="Skip sigVer tests",
+    )
+    parser.add_argument(
+        "--auto-detect",
+        action="store_true",
+        default=True,
+        help="Auto-detect supported modes by running acvp_mldsa44 --info (default: True)",
+    )
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="Number of test cases to run concurrently (default: 1)",
+    )
+    parser.add_argument(
+        "--skip-unsupported",
+        action="store_true",
+        help="Skip test cases whose hash algorithm is unavailable in this Python's "
+        "hashlib (e.g. SHA2-512/224, SHA2-512/256) instead of failing",
+    )
+    args = parser.parse_args(argv)
+    jobs = args.jobs
+    
+    # Determine supported modes
+    if args.auto_detect and args.prompt is None:
+        supported_modes = detect_supported_modes()
+        info(f"Auto-detected supported modes: {sorted(supported_modes)}")
+    else:
+        supported_modes = {"keyGen", "sigGen", "sigVer"}
+    
+    # Apply explicit --no-* flags
+    if args.no_keygen:
+        supported_modes.discard("keyGen")
+    if args.no_sign:
+        supported_modes.discard("sigGen")
+    if args.no_verify:
+        supported_modes.discard("sigVer")
+    
+    if args.prompt is None:
+        print(f"Using ACVP test vectors version {args.version}", file=sys.stderr)
+    
+        # Download files if needed
+        if not download_acvp_files(args.version):
+            print("Failed to download ACVP test files", file=sys.stderr)
+            sys.exit(1)
+    
+    test(
+        args.prompt,
+        args.expected,
+        args.output,
+        args.version,
+        supported_modes,
+        args.skip_unsupported,
+    )
+    
+    return 0
 
-# Determine supported modes
-if args.auto_detect and args.prompt is None:
-    supported_modes = detect_supported_modes()
-    info(f"Auto-detected supported modes: {sorted(supported_modes)}")
-else:
-    supported_modes = {"keyGen", "sigGen", "sigVer"}
 
-# Apply explicit --no-* flags
-if args.no_keygen:
-    supported_modes.discard("keyGen")
-if args.no_sign:
-    supported_modes.discard("sigGen")
-if args.no_verify:
-    supported_modes.discard("sigVer")
-
-if args.prompt is None:
-    print(f"Using ACVP test vectors version {args.version}", file=sys.stderr)
-
-    # Download files if needed
-    if not download_acvp_files(args.version):
-        print("Failed to download ACVP test files", file=sys.stderr)
-        sys.exit(1)
-
-test(
-    args.prompt,
-    args.expected,
-    args.output,
-    args.version,
-    supported_modes,
-    args.skip_unsupported,
-)
+if __name__ == "__main__":
+    raise SystemExit(main())
