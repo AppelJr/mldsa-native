@@ -87,7 +87,8 @@ class AcvpDownloadTests(unittest.TestCase):
             os.chdir(directory)
             ref = "b" * 40
             cached = (
-                Path("test/acvp/.acvp-data")
+                Path(directory)
+                / "test/acvp/.acvp-data"
                 / ref
                 / "files"
                 / "ML-DSA-keyGen-FIPS204"
