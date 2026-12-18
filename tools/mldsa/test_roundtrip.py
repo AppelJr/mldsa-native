@@ -2,7 +2,6 @@
 # Copyright (c) The Sovereignty integration authors
 # SPDX-License-Identifier: Apache-2.0 OR ISC OR MIT
 from __future__ import annotations
-import os
 import subprocess
 import sys
 import tempfile
