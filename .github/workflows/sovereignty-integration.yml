@@ -6,15 +6,16 @@ on:
     branches: ["main"]
     paths:
       - "integration/sovereignty/**"
+      - "tools/mldsa/**"
       - ".github/workflows/sovereignty-integration.yml"
   push:
     branches: ["codex/sovereignty-task-aware-mldsa-blake3"]
 permissions:
   contents: read
 jobs:
-  task-policy-and-manifest:
+  task-policy-and-cryptographic-tools:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -32,8 +33,13 @@ jobs:
             -o /tmp/test_task_policy
       - name: Run task-policy tests
         run: /tmp/test_task_policy
-      - name: Run manifest unit tests
+      - name: Build all three ML-DSA parameter sets
+        run: tools/mldsa/build.sh . /tmp/mldsa-tools
+      - name: Run native keygen, sign, verify, and tamper tests
+        run: python3 tools/mldsa/test_roundtrip.py /tmp/mldsa-tools
+      - name: Run policy and manifest unit tests
         run: |
+          python3 -m py_compile integration/sovereignty/dispatch.py integration/sovereignty/manifest.py
           python3 -m unittest discover \
             -s integration/sovereignty -p 'test_*.py' -v
       - name: Verify real BLAKE3 implementation
