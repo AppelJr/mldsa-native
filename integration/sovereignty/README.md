@@ -1,20 +1,40 @@
 # Sovereignty task-aware ML-DSA integration
 
-This layer consumes the multi-level APIs already provided by mldsa-native; it does not modify the cryptographic implementation.
+This layer consumes the multi-level APIs already provided by mldsa-native. It does not modify the cryptographic implementation.
 
-## Parameter-set selection
+## Parameter-set selection and signed task policy
 
-The selector chooses ML-DSA-87, then ML-DSA-65, then ML-DSA-44. Selection is task-bound and fail-closed:
-- A resolved task ID, policy version, and authorization reference are mandatory.
-- Every permitted parameter set is explicit. Lower sets are never an implicit fallback.
-- The minimum parameter set prevents a downgrade below the task's required security level.
-- Available sets must reflect the actual compiled integration capability, not a requested value or executable label.
-- If no permitted implementation is available, selection fails with NO_IMPLEMENTATION.
-- The result records whether a stronger permitted implementation was unavailable.
+The dispatcher prefers ML-DSA-87, then ML-DSA-65, then ML-DSA-44. Selection is task-bound and fail-closed.
 
-The selector does not authenticate policy documents. The caller must verify policy provenance and authorization before constructing the policy structure. Identity (creator), authorization (permission), and provenance (source/process) remain separate. Unknown task IDs must be denied by the policy resolver.
+- Every task policy is a separate canonical JSON document and must carry an ML-DSA-87 signature using context SOV-POLICY/1.
+- The verifier public key is supplied from the independently pinned owner trust store; it is not loaded from the policy document or repository.
+- The signed policy identifies task_id, policy_version, creator_identity, authorization_ref, and provenance_ref as separate fields.
+- The policy explicitly declares minimum_parameter_set and permitted_parameter_sets. A lower set is never an implicit fallback.
+- The dispatcher probes each compiled tool with --info and checks its reported FIPS 204 parameter set before selection.
+- A missing higher implementation can fall back only to a lower implementation explicitly permitted by that task policy and never below its minimum.
+- A selected tool failure does not trigger a second attempt with a weaker parameter set.
+- Unknown task IDs, invalid signatures, non-canonical policies, duplicate JSON keys, malformed policy fields, or unavailable permitted implementations are refused.
 
-The native repository already includes multi-level builds exposing mldsa44_*, mldsa65_*, and mldsa87_* APIs. See examples/monolithic_build_multilevel. A single-level build defaults to parameter set 44 unless MLD_CONFIG_PARAMETER_SET is explicitly configured. A binary label is not proof of the selected set.
+The dispatcher writes a selection receipt to stderr containing task ID, selected parameter set, fallback flag, policy version, authorization reference, creator identity, provenance reference, and the real BLAKE3 digest of the signed policy bytes. A caller may bind that receipt into its append-only audit system.
+
+Example invocation after the owner has created and pinned a policy public key:
+
+    python3 integration/sovereignty/dispatch.py --task-id release/signing --policy task-policy.json --policy-signature task-policy.sig --policy-public-key /secure/pinned/policy.pk --tools-dir /secure/mldsa-tools keygen /secure/keys/task.pk /secure/keys/task.sk
+
+The policy signature is always verified with ML-DSA-87. The selected operation uses the parameter-set-specific tool. Keys are parameter-set-specific; use the dispatcher's keygen operation for the selected task before signing. The policy public key must be independently pinned outside the repository.
+
+The C selector in task_policy.c provides the same ordered fail-closed selection primitive for native callers. Its caller must authenticate the policy before constructing the structure and must keep creator identity, authorization, and provenance separate.
+
+## Native tool build
+
+Builds three distinct executables from the same local mldsa-native checkout. Each build explicitly sets and compile-time checks MLD_CONFIG_PARAMETER_SET.
+
+    tools/mldsa/build.sh . /secure/mldsa-tools
+    /secure/mldsa-tools/mldsa87_tool --info
+    /secure/mldsa-tools/mldsa65_tool --info
+    /secure/mldsa-tools/mldsa44_tool --info
+
+The CLI wrapper uses OS entropy, exact-size key reads, restrictive secret-key permissions, no-overwrite key creation, bounded message input, EINTR-safe I/O, and a fixed FIPS 204 context limit. It does not implement cryptographic operations itself; all ML-DSA operations are delegated to mldsa-native. The --info output is capability identification, not independent binary attestation.
 
 ## Complete artifact inventory
 
@@ -31,6 +51,8 @@ The manifest is an integrity inventory, not an authorization or signature. A rel
 
     cc -std=c90 -Wall -Wextra -Werror -pedantic integration/sovereignty/task_policy.c integration/sovereignty/test_task_policy.c -o /tmp/test_task_policy
     /tmp/test_task_policy
+    tools/mldsa/build.sh . /tmp/mldsa-tools
+    python3 tools/mldsa/test_roundtrip.py /tmp/mldsa-tools
     python3 -m unittest discover -s integration/sovereignty -p 'test_*.py' -v
 
-Python unit tests isolate inventory logic with a test digest provider. CI additionally checks the real b3sum executable against the BLAKE3 empty-input known-answer digest. These tests do not claim an ML-DSA signature or release was produced.
+CI exercises all three real parameter-set keygen/sign/verify paths, modified-message rejection, no-overwrite behavior, policy parsing/selection, complete inventory checks, and the BLAKE3 empty-input known-answer digest. A successful build/test run does not by itself claim that a production key, authorized policy, SCAR receipt, or release has been created.
